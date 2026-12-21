@@ -1,4 +1,4 @@
-casa-manuella/
+casa-gamificada/
 ├── .env.local.example
 ├── package.json
 ├── src/
