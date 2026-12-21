@@ -1,20 +1,23 @@
+
 import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Casa Gamificada | Família em Ação',
-  description: 'Gerenciamento gamificado de tarefas domésticas com pontuação proporcional justa.',
+  title: 'Casa em Jogo | Família em Ação',
+  description:
+    'Uma plataforma gamificada para organizar tarefas domésticas, acompanhar conquistas e manter a casa em harmonia.',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html lang="pt-BR">
-      <head>
-        <script src="https://tailwindcss.com"></script>
-      </head>
-      <body className="min-h-screen antialiased">{children}</body>
+      <body className="min-h-screen antialiased">
+        {children}
+      </body>
     </html>
   );
 }
-
-
