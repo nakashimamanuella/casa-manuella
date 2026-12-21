@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Award, CheckCircle2, Flame, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Award, CheckCircle2, Flame, AlertTriangle, RefreshCw, CalendarDays, ListChecks } from 'lucide-react';
 import ThemeShell from '@/components/ThemeShell';
 import { supabase } from '@/lib/supabase/client';
 import { Profile, TaskAssignment, TaskDebt, WeeklyProgress } from '@/types/database';
@@ -9,12 +9,22 @@ import { THEMES } from '@/lib/themes';
 import { getTodayISO, getWeekStartDate } from '@/lib/date-utils';
 import { generateWeeklyAssignments } from '@/lib/task-generator';
 
+const DAYS_OF_WEEK = [
+  { label: 'DOM', full: 'Domingo' },
+  { label: 'SEG', full: 'Segunda' },
+  { label: 'TER', full: 'Terça' },
+  { label: 'QUA', full: 'Quarta' },
+  { label: 'QUI', full: 'Quinta' },
+  { label: 'SEX', full: 'Sexta' },
+  { label: 'SÁB', full: 'Sábado' },
+];
+
 function DashboardContent({ profile }: { profile: Profile }) {
   const [assignments, setAssignments] = useState<TaskAssignment[]>([]);
   const [progress, setProgress] = useState<WeeklyProgress | null>(null);
   const [debts, setDebts] = useState<TaskDebt[]>([]);
   const [quote, setQuote] = useState<string>('');
-  const [filterMode, setFilterMode] = useState<'hoje' | 'semana' | 'historico'>('hoje');
+  const [filterMode, setFilterMode] = useState<'planner' | 'hoje' | 'historico'>('planner');
   const [generating, setGenerating] = useState(false);
 
   const theme = THEMES[profile.theme];
@@ -71,37 +81,65 @@ function DashboardContent({ profile }: { profile: Profile }) {
     setGenerating(false);
   };
 
-  const filteredTasks = assignments.filter((a) => {
+  const pointsPct = Math.min(100, Number(progress?.points_percentage ?? 0));
+
+  // Agrupa tarefas por dia da semana (0 = Dom, 1 = Seg ... 6 = Sáb)
+  const getTasksByDayIndex = (dayIdx: number) => {
+    return assignments.filter((a) => {
+      const dateObj = new Date(a.scheduled_date + 'T12:00:00');
+      return dateObj.getDay() === dayIdx;
+    });
+  };
+
+  const filteredList = assignments.filter((a) => {
     if (filterMode === 'hoje') return a.scheduled_date === today && a.status !== 'concluida';
-    if (filterMode === 'semana') return a.status !== 'concluida';
     return a.status === 'concluida' || a.status === 'coberta_atraso';
   });
 
-  const pointsPct = Math.min(100, Number(progress?.points_percentage ?? 0));
-
   return (
     <div className="space-y-6">
-      {/* Frase Motivacional do Tema */}
-      {quote && (
-        <div className={`p-4 rounded-xl ${theme.cardBg} flex items-center gap-3`}>
-          <Flame className="w-6 h-6 shrink-0" />
-          <p className={`italic font-medium ${theme.textPrimary}`}>&ldquo;{quote}&rdquo;</p>
+      {/* Cabeçalho Estilo Planner + Frase Motivacional */}
+      <div className={`p-5 rounded-2xl ${theme.cardBg} flex flex-col md:flex-row md:items-center justify-between gap-4`}>
+        <div>
+          <span className={`inline-block text-xs font-extrabold uppercase tracking-widest px-3 py-1 rounded-full mb-2 ${theme.accentBg} ${theme.accentText}`}>
+            {profile.theme === 'snoopy_peanuts' && '🐾 Weekly Planner • Snoopy Edition'}
+            {profile.theme === 'cherries' && '🍒 Planejamento Semanal • Cherry'}
+            {profile.theme === 'black_panther' && '⚡ Cronograma Real • Wakanda'}
+            {profile.theme === 'minimalist' && '🌿 Organização Semanal'}
+          </span>
+          {quote && (
+            <p className={`italic font-medium text-sm md:text-base flex items-center gap-2 ${theme.textPrimary}`}>
+              <Flame className="w-4 h-4 shrink-0 text-amber-500" />
+              &ldquo;{quote}&rdquo;
+            </p>
+          )}
         </div>
-      )}
+
+        {assignments.length === 0 && (
+          <button
+            onClick={handleGenerateWeek}
+            disabled={generating}
+            className={`flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold shrink-0 ${theme.buttonPrimary}`}
+          >
+            <RefreshCw className={`w-4 h-4 ${generating ? 'animate-spin' : ''}`} />
+            <span>{generating ? 'Distribuindo...' : 'Gerar Tarefas da Semana'}</span>
+          </button>
+        )}
+      </div>
 
       {/* Progresso e Pontuação Proporcional (Meta 1000 pts / Prêmio R$ 20) */}
       <div className={`p-5 rounded-2xl ${theme.cardBg} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className={`text-xl font-bold ${theme.textPrimary}`}>Seu Progresso Semanal</h2>
-            <p className={`text-sm ${theme.textSecondary}`}>
+            <h2 className={`text-lg font-extrabold ${theme.textPrimary}`}>Seu Progresso Semanal</h2>
+            <p className={`text-xs ${theme.textSecondary}`}>
               Prêmio de Domingo: R$ 20,00 (R$ 5 de cada) • Meta justa de 1.000 pts
             </p>
           </div>
           <div className="flex items-center gap-2">
             <Award className="w-6 h-6 text-amber-500" />
             <span className="text-2xl font-extrabold">{Number(progress?.total_points_earned ?? 0).toFixed(0)}</span>
-            <span className={`text-sm ${theme.textSecondary}`}>/ 1.000 pts</span>
+            <span className={`text-xs ${theme.textSecondary}`}>/ 1.000 pts</span>
           </div>
         </div>
 
@@ -109,26 +147,26 @@ function DashboardContent({ profile }: { profile: Profile }) {
           <div className={`h-full transition-all duration-500 ${theme.progressBarFill}`} style={{ width: `${pointsPct}%` }} />
         </div>
 
-        <div className="grid grid-cols-3 gap-3 text-center pt-1">
-          <div className={`p-3 rounded-xl ${theme.accentBg}`}>
-            <p className="text-xs font-semibold opacity-80">Concluídas</p>
-            <p className="text-lg font-bold">{progress?.completed_tasks ?? 0}</p>
+        <div className="grid grid-cols-3 gap-3 text-center">
+          <div className={`p-2.5 rounded-xl ${theme.accentBg} ${theme.accentText}`}>
+            <p className="text-xs font-bold opacity-80">Concluídas</p>
+            <p className="text-lg font-extrabold">{progress?.completed_tasks ?? 0}</p>
           </div>
-          <div className={`p-3 rounded-xl ${theme.accentBg}`}>
-            <p className="text-xs font-semibold opacity-80">Pendentes</p>
-            <p className="text-lg font-bold">{progress?.pending_tasks ?? 0}</p>
+          <div className={`p-2.5 rounded-xl ${theme.accentBg} ${theme.accentText}`}>
+            <p className="text-xs font-bold opacity-80">Pendentes</p>
+            <p className="text-lg font-extrabold">{progress?.pending_tasks ?? 0}</p>
           </div>
-          <div className={`p-3 rounded-xl ${theme.accentBg}`}>
-            <p className="text-xs font-semibold opacity-80">Progresso</p>
-            <p className="text-lg font-bold">{Number(progress?.completion_percentage ?? 0).toFixed(0)}%</p>
+          <div className={`p-2.5 rounded-xl ${theme.accentBg} ${theme.accentText}`}>
+            <p className="text-xs font-bold opacity-80">Progresso</p>
+            <p className="text-lg font-extrabold">{Number(progress?.completion_percentage ?? 0).toFixed(0)}%</p>
           </div>
         </div>
       </div>
 
       {/* Dívidas de Tarefa visíveis no perfil */}
       {debts.length > 0 && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/40 space-y-2">
-          <div className="flex items-center gap-2 text-red-500 font-bold">
+        <div className="p-4 rounded-xl bg-red-500/10 border-2 border-red-500/50 space-y-2">
+          <div className="flex items-center gap-2 text-red-600 font-bold">
             <AlertTriangle className="w-5 h-5" />
             <h3>Dívidas de Tarefa ({debts.length})</h3>
           </div>
@@ -143,80 +181,52 @@ function DashboardContent({ profile }: { profile: Profile }) {
         </div>
       )}
 
-      {/* Filtros e Botão Gerar Semana */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
-          {(['hoje', 'semana', 'historico'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setFilterMode(tab)}
-              className={`px-4 py-2 rounded-lg text-sm font-bold capitalize ${
-                filterMode === tab ? theme.buttonPrimary : theme.cardBg
-              }`}
-            >
-              {tab === 'historico' ? 'Vitórias & Histórico' : tab}
-            </button>
-          ))}
-        </div>
-
-        {assignments.length === 0 && (
-          <button
-            onClick={handleGenerateWeek}
-            disabled={generating}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold ${theme.buttonPrimary}`}
-          >
-            <RefreshCw className={`w-4 h-4 ${generating ? 'animate-spin' : ''}`} />
-            <span>{generating ? 'Distribuindo...' : 'Gerar Tarefas da Semana'}</span>
-          </button>
-        )}
+      {/* Abas de Visualização */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => setFilterMode('planner')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold ${
+            filterMode === 'planner' ? theme.buttonPrimary : theme.cardBg
+          }`}
+        >
+          <CalendarDays className="w-4 h-4" />
+          <span>Planner Semanal (Tabela)</span>
+        </button>
+        <button
+          onClick={() => setFilterMode('hoje')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold ${
+            filterMode === 'hoje' ? theme.buttonPrimary : theme.cardBg
+          }`}
+        >
+          <ListChecks className="w-4 h-4" />
+          <span>Foco de Hoje</span>
+        </button>
+        <button
+          onClick={() => setFilterMode('historico')}
+          className={`px-4 py-2.5 rounded-xl text-sm font-bold ${
+            filterMode === 'historico' ? theme.buttonPrimary : theme.cardBg
+          }`}
+        >
+          Vitórias & Histórico
+        </button>
       </div>
 
-      {/* Lista de Tarefas */}
-      <div className="space-y-3">
-        {filteredTasks.length === 0 ? (
-          <div className={`p-8 text-center rounded-2xl ${theme.cardBg}`}>
-            <p className={theme.textSecondary}>Nenhuma tarefa nesta visualização.</p>
-          </div>
-        ) : (
-          filteredTasks.map((item) => (
-            <div key={item.id} className={`p-4 rounded-xl ${theme.cardBg} flex items-center justify-between gap-4`}>
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-base">{item.tasks?.title}</span>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${theme.accentBg} ${theme.accentText}`}>
-                    {item.tasks?.rooms?.name ?? 'Individual'}
-                  </span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-500/20 font-semibold uppercase">
-                    {item.tasks?.effort_level}
-                  </span>
-                </div>
-                <p className={`text-xs ${theme.textSecondary}`}>
-                  Data: {item.scheduled_date} • Vale {Number(item.proportional_points).toFixed(1)} pts •{' '}
-                  {item.tasks?.estimated_minutes} min
-                </p>
-              </div>
+      {/* MODO 1: TABELA / GRADE SEMANAL ESTILO PLANNER */}
+      {filterMode === 'planner' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
+          {[1, 2, 3, 4, 5, 6, 0].map((dayIdx) => {
+            const dayInfo = DAYS_OF_WEEK[dayIdx];
+            const dayTasks = getTasksByDayIndex(dayIdx);
+            const isToday = new Date().getDay() === dayIdx;
 
-              {item.status !== 'concluida' && item.status !== 'coberta_atraso' ? (
-                <button
-                  onClick={() => handleComplete(item.id)}
-                  className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold shrink-0 ${theme.buttonPrimary}`}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Concluir</span>
-                </button>
-              ) : (
-                <span className="text-xs font-bold text-emerald-500 shrink-0">
-                  {item.status === 'coberta_atraso' ? 'Coberta c/ Dívida (0 pts)' : 'Concluída ✓'}
-                </span>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-export default function DashboardPage() {
-  return <ThemeShell>{(profile) => <DashboardContent profile={profile} />}</ThemeShell>;
-}
+            return (
+              <div
+                key={dayIdx}
+                className={`rounded-2xl overflow-hidden flex flex-col min-h-[260px] ${theme.cardBg} ${
+                  isToday ? 'ring-2 ring-amber-400' : ''
+                }`}
+              >
+                {/* Cabeçalho da Coluna do Dia */}
+                <div className={`py-2.5 px-3 text-center font-extrabold text-sm tracking-wider border-b ${theme.borderClass} ${theme.accentBg} ${theme.accentText}`}>
+                  {profile.theme === 'cherries' && '🍒 '}
+                  {profile.theme === 'snoopy_peanuts' && '🐾 '}
